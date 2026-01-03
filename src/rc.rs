@@ -1,6 +1,9 @@
 use crate::lexer::{Lexer, Token};
 use bigdecimal::{BigDecimal, ToPrimitive};
-use std::collections::HashMap;
+use std::{
+    collections::HashMap,
+    io::{self, BufRead, Write},
+};
 
 #[derive(Debug, Clone)]
 pub enum Cell {
@@ -22,6 +25,7 @@ pub struct ExecutionContext {
     dispatch_table: HashMap<char, DispatchFn>,
     pub registers: HashMap<char, Stack>,
     pub level: i32,
+    pub max_level: i32,
     pub prec: usize,
 }
 
@@ -35,11 +39,17 @@ impl ExecutionContext {
             registers: HashMap::new(),
             level: 0,
             prec,
+            max_level: i32::MAX,
         }
     }
 
-    pub fn execute(&mut self, src: String) {
+    pub fn execute(&mut self, src: &str) {
         let level = self.level;
+        if level == self.max_level {
+            println!("dc: exceeded max recursion depth");
+            return;
+        }
+
         self.level += 1;
 
         let mut ectx = ExpressionContext::new(src);
@@ -72,10 +82,10 @@ impl ExecutionContext {
 
     fn display_cell(&self, c: &Cell) {
         match c {
-            Cell::String(s) => println!("{s}"),
+            Cell::String(s) => print!("{s}"),
             Cell::Number(v) => {
                 let prec = self.prec;
-                println!("{v:.prec$}")
+                print!("{v:.prec$}")
             }
         }
     }
@@ -90,6 +100,7 @@ impl ExecutionContext {
         self.register_command('v', command_sqrt);
 
         self.register_command('p', command_print);
+        self.register_command('P', command_print_p);
         self.register_command('q', command_quit);
         self.register_command('d', command_dup);
         self.register_command('k', command_prec);
@@ -98,13 +109,16 @@ impl ExecutionContext {
         self.register_command('l', command_regload);
 
         self.register_command('x', command_exec);
+        self.register_command('>', command_exec_gt);
+        self.register_command('<', command_exec_lt);
+        self.register_command('?', command_readline);
 
         self.register_command('猫', command_猫);
     }
 }
 
 impl ExpressionContext {
-    fn new(src: String) -> Self {
+    fn new(src: &str) -> Self {
         return Self {
             lexer: Lexer::new(src),
         };
@@ -253,7 +267,7 @@ fn command_prec(exec: &mut ExecutionContext, _: &mut ExpressionContext) {
         return;
     }
 
-    let a = exec.dstack.last().unwrap();
+    let a = exec.dstack.pop().unwrap();
 
     match a {
         Cell::Number(v) => exec.prec = v.to_usize().unwrap_or(4),
@@ -270,6 +284,25 @@ fn command_print(exec: &mut ExecutionContext, _: &mut ExpressionContext) {
     let a = exec.dstack.last().unwrap();
 
     exec.display_cell(&a);
+    io::stdout()
+        .lock()
+        .write(b"\n")
+        .expect("Failed to print to stdout");
+}
+
+fn command_print_p(exec: &mut ExecutionContext, _: &mut ExpressionContext) {
+    if exec.dstack.is_empty() {
+        println!("dc: stack is empty");
+        return;
+    }
+
+    let a = exec.dstack.pop().unwrap();
+
+    exec.display_cell(&a);
+    io::stdout()
+        .lock()
+        .flush()
+        .expect("Failed to print to stdout");
 }
 
 fn command_quit(exec: &mut ExecutionContext, _: &mut ExpressionContext) {
@@ -286,7 +319,7 @@ fn command_exec(exec: &mut ExecutionContext, _: &mut ExpressionContext) {
 
     match exec.dstack.pop().unwrap() {
         Cell::Number(n) => exec.dstack.push(Cell::Number(n)),
-        Cell::String(s) => exec.execute(s),
+        Cell::String(s) => exec.execute(s.as_str()),
     }
 }
 
@@ -336,6 +369,84 @@ fn command_regload(exec: &mut ExecutionContext, expr: &mut ExpressionContext) {
             exec.dstack.push(s.last().unwrap().clone());
         }
         None => println!("dc/regload: expected register name"),
+    }
+}
+
+fn exec_reg(exec: &mut ExecutionContext, expr: &mut ExpressionContext) {
+    let c: Cell;
+
+    match expr.lexer.next_char() {
+        Some(r) => {
+            if !exec.registers.contains_key(&r) {
+                exec.registers.insert(r, Stack::new());
+                return;
+            }
+            let s = exec.registers.get_mut(&r).unwrap();
+            if s.is_empty() {
+                return;
+            }
+            c = s.last().unwrap().clone()
+        }
+        None => {
+            println!("dc/regload: expected register name");
+            return;
+        }
+    }
+
+    match c {
+        Cell::String(s) => exec.execute(s.as_str()),
+        _ => println!("dc/regload: expected a string"),
+    }
+}
+
+fn command_exec_gt(exec: &mut ExecutionContext, expr: &mut ExpressionContext) {
+    if exec.dstack.len() < 2 {
+        println!("dc: not enough elements on the stack");
+        return;
+    }
+
+    let a = exec.dstack.pop().unwrap();
+    let b = exec.dstack.pop().unwrap();
+
+    match (a, b) {
+        (Cell::Number(a), Cell::Number(b)) => {
+            if a > b {
+                exec_reg(exec, expr);
+            }
+        }
+        _ => println!("dc: can't compare with a string"),
+    }
+}
+
+fn command_exec_lt(exec: &mut ExecutionContext, expr: &mut ExpressionContext) {
+    if exec.dstack.len() < 2 {
+        println!("dc: not enough elements on the stack");
+        return;
+    }
+
+    let a = exec.dstack.pop().unwrap();
+    let b = exec.dstack.pop().unwrap();
+
+    match (a, b) {
+        (Cell::Number(a), Cell::Number(b)) => {
+            if a < b {
+                exec_reg(exec, expr);
+            }
+        }
+        _ => println!("dc: can't compare with a string"),
+    }
+}
+
+fn command_readline(exec: &mut ExecutionContext, _: &mut ExpressionContext) {
+    let stdin = std::io::stdin();
+    let mut buf = String::new();
+    match stdin.lock().read_line(&mut buf) {
+        Err(_) => return,
+        Ok(len) => {
+            if len != 0 {
+                exec.execute(buf.as_str());
+            }
+        }
     }
 }
 

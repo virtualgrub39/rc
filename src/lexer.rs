@@ -13,7 +13,7 @@ pub struct Lexer {
 }
 
 impl Lexer {
-    pub fn new(src: String) -> Self {
+    pub fn new(src: &str) -> Self {
         Self {
             chars: src.chars().collect(),
             idx: 0,

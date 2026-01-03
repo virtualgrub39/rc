@@ -1,26 +1,83 @@
-mod dc;
 mod lexer;
+mod rc;
 
-fn main() {
-    // let src: String = "34 35 +p [Hatsune ] [Miku] +p 猫".to_string();
-    let mut ctx = dc::ExecutionContext::new(4);
+use std::{
+    fs::File,
+    io::{self, BufRead, BufReader},
+    path::Path,
+};
+
+use lexopt::prelude::*;
+
+fn execute_lines<R: BufRead>(ctx: &mut rc::ExecutionContext, reader: R) -> io::Result<()> {
+    for line in reader.lines() {
+        let line = line?;
+        ctx.execute(line.as_str());
+        if ctx.level < 0 {
+            break;
+        }
+    }
+    Ok(())
+}
+
+fn execute_path(ctx: &mut rc::ExecutionContext, path: &Path) {
+    let file = match File::open(path) {
+        Ok(f) => f,
+        Err(reason) => panic!("couldn't open {}: {}", path.display(), reason),
+    };
+    _ = execute_lines(ctx, BufReader::new(file));
+}
+
+fn display_help(progname: &str) {}
+
+fn display_version(progname: &str) {}
+
+fn main() -> Result<(), lexopt::Error> {
+    let mut ctx = rc::ExecutionContext::new(4);
     ctx.register_defaults();
 
-    ctx.execute("[d*]sś".to_string());
-    println!("{:?}", ctx.registers.get(&'ś'));
+    let mut do_interactive = true;
 
-    ctx.execute("5 lś".to_string());
-    println!("{:?}", ctx.dstack);
+    let mut argparser = lexopt::Parser::from_env();
+    while let Some(arg) = argparser.next()? {
+        match arg {
+            Short('e') | Long("expression") => {
+                do_interactive = false;
+                let s: String = argparser.value()?.parse()?;
+                ctx.execute(s.as_str());
+            }
+            Short('f') | Long("file") => {
+                do_interactive = false;
+                let path = argparser.value()?;
+                let path = Path::new(&path);
+                execute_path(&mut ctx, path);
+            }
+            Long("max-recursion") => {
+                ctx.max_level = argparser.value()?.parse()?;
+            }
+            Short('h') | Long("help") => {
+                display_help(argparser.bin_name().unwrap_or("rc"));
+                return Ok(());
+            }
+            Short('V') | Long("Version") => {
+                display_version(argparser.bin_name().unwrap_or("rc"));
+                return Ok(());
+            }
+            Short('i') | Long("interactive") => {
+                do_interactive = true;
+            }
+            Value(v) => {
+                do_interactive = false;
+                execute_path(&mut ctx, Path::new(&v));
+            }
+            _ => return Err(arg.unexpected()),
+        }
+    }
 
-    ctx.execute("xp".to_string());
+    if do_interactive {
+        let stdin = io::stdin();
+        _ = execute_lines(&mut ctx, stdin.lock());
+    }
 
-    ctx.execute("[3^]st 2".to_string());
-    ctx.execute("ltx p".to_string());
-    ctx.execute("ltx p".to_string());
-    ctx.execute("ltx p".to_string());
-    ctx.execute("ltx p".to_string());
-    ctx.execute("ltx p".to_string());
-
-    ctx.execute("200k".to_string());
-    ctx.execute("2vp".to_string());
+    Ok(())
 }

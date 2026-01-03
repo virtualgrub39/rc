@@ -1,7 +1,9 @@
 [package]
 name = "rc"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
+description = "rc - dc oxidized"
 
 [dependencies]
 bigdecimal = "0.4.10"
+lexopt = "0.3.1"
