@@ -101,12 +101,18 @@ impl ExecutionContext {
 
         self.register_command('p', command_print);
         self.register_command('P', command_print_p);
+        self.register_command('f', command_stackdump);
         self.register_command('q', command_quit);
+        self.register_command('Q', command_quit_pop);
         self.register_command('d', command_dup);
+        self.register_command('c', command_clear);
         self.register_command('k', command_prec);
+        self.register_command('K', command_push_prec);
 
         self.register_command('s', command_regstore);
+        self.register_command('S', command_regstore_push);
         self.register_command('l', command_regload);
+        self.register_command('L', command_regload_pop);
 
         self.register_command('x', command_exec);
         self.register_command('>', command_exec_gt);
@@ -311,6 +317,23 @@ fn command_quit(exec: &mut ExecutionContext, _: &mut ExpressionContext) {
     }
 }
 
+fn command_quit_pop(exec: &mut ExecutionContext, _: &mut ExpressionContext) {
+    if let Some(cell) = exec.dstack.pop() {
+        match cell {
+            Cell::Number(n) => {
+                let n: i32 = n.to_i32().unwrap_or(0);
+                exec.level -= n;
+                if exec.level < 0 {
+                    exec.level = 0;
+                }
+            }
+            _ => println!("dc: expected number"),
+        }
+    } else {
+        println!("dc: stack is empty");
+    }
+}
+
 fn command_exec(exec: &mut ExecutionContext, _: &mut ExpressionContext) {
     if exec.dstack.is_empty() {
         println!("dc: stack is empty");
@@ -355,6 +378,26 @@ fn command_regstore(exec: &mut ExecutionContext, expr: &mut ExpressionContext) {
     }
 }
 
+fn command_regstore_push(exec: &mut ExecutionContext, expr: &mut ExpressionContext) {
+    if exec.dstack.is_empty() {
+        println!("dc: stack is empty");
+        return;
+    }
+
+    let c = exec.dstack.pop().unwrap();
+
+    match expr.lexer.next_char() {
+        Some(r) => {
+            if !exec.registers.contains_key(&r) {
+                exec.registers.insert(r, Stack::new());
+            }
+            let s = exec.registers.get_mut(&r).unwrap();
+            s.push(c);
+        }
+        None => println!("dc/regstore: expected register name"),
+    }
+}
+
 fn command_regload(exec: &mut ExecutionContext, expr: &mut ExpressionContext) {
     match expr.lexer.next_char() {
         Some(r) => {
@@ -364,9 +407,33 @@ fn command_regload(exec: &mut ExecutionContext, expr: &mut ExpressionContext) {
             }
             let s = exec.registers.get_mut(&r).unwrap();
             if s.is_empty() {
+                exec.dstack.push(Cell::Number(0u32.into()));
                 return;
             }
             exec.dstack.push(s.last().unwrap().clone());
+        }
+        None => println!("dc/regload: expected register name"),
+    }
+}
+
+fn command_regload_pop(exec: &mut ExecutionContext, expr: &mut ExpressionContext) {
+    match expr.lexer.next_char() {
+        Some(r) => {
+            if !exec.registers.contains_key(&r) {
+                exec.registers.insert(r, Stack::new());
+                return;
+            }
+            let s = exec.registers.get_mut(&r).unwrap();
+            if s.is_empty() {
+                exec.dstack.push(Cell::Number(0u32.into()));
+                return;
+            }
+
+            if let Some(cell) = s.pop() {
+                exec.dstack.push(cell);
+            } else {
+                println!("dc/regload: register stack is empty");
+            }
         }
         None => println!("dc/regload: expected register name"),
     }
@@ -450,6 +517,27 @@ fn command_readline(exec: &mut ExecutionContext, _: &mut ExpressionContext) {
     }
 }
 
+fn command_stackdump(exec: &mut ExecutionContext, _: &mut ExpressionContext) {
+    let top = exec.dstack.len();
+    println!("[{top}]");
+
+    let v = &exec.dstack;
+
+    for (i, cell) in v.iter().rev().enumerate() {
+        print!("  {i}: ");
+        exec.display_cell(cell);
+        println!("");
+    }
+}
+
 fn command_猫(_: &mut ExecutionContext, _: &mut ExpressionContext) {
     println!("o(=•ェ•=)m");
+}
+
+fn command_clear(exec: &mut ExecutionContext, _: &mut ExpressionContext) {
+    exec.dstack.clear();
+}
+
+fn command_push_prec(exec: &mut ExecutionContext, _: &mut ExpressionContext) {
+    exec.dstack.push(Cell::Number((exec.prec as u64).into()));
 }

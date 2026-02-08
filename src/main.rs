@@ -28,9 +28,24 @@ fn execute_path(ctx: &mut rc::ExecutionContext, path: &Path) {
     _ = execute_lines(ctx, BufReader::new(file));
 }
 
-fn display_help(progname: &str) {}
+fn display_help(progname: &str) {
+    let v = env!("CARGO_PKG_VERSION");
+    println!("rc v{v}");
+    println!("USAGE: {progname} [OPTIONS] ([FILE]...)");
 
-fn display_version(progname: &str) {}
+    println!("OPTIONS:");
+    println!("  -e, --expression [EXPRESSION] - evaluate expression");
+    println!("  -f, --file [FILE]             - evaluate content of the file");
+    println!("      --max-recursion [VALUE]   - set max. recursion level");
+    println!("  -h, --help                    - display this message");
+    println!("  -V, --version                 - display version information");
+    println!("  -i, --interactive             - force interactive mode");
+}
+
+fn display_version() {
+    let v = env!("CARGO_PKG_VERSION");
+    println!("v{v}");
+}
 
 fn main() -> Result<(), lexopt::Error> {
     let mut ctx = rc::ExecutionContext::new(4);
@@ -60,7 +75,7 @@ fn main() -> Result<(), lexopt::Error> {
                 return Ok(());
             }
             Short('V') | Long("Version") => {
-                display_version(argparser.bin_name().unwrap_or("rc"));
+                display_version();
                 return Ok(());
             }
             Short('i') | Long("interactive") => {
